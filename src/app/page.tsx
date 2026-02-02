@@ -18,6 +18,7 @@ export default function Home() {
     selectedBarId,
     selectedComponent,
     config,
+    saveConfig, // Exposed for theme/zoom updates
     addBar,
     selectBar,
     selectBarsInRange,
@@ -39,6 +40,9 @@ export default function Home() {
     canRedo,
     copySelectedBars,
     pasteBars,
+    smartCopyRight,
+    smartCopyVolumeRight,
+    adjustSelectedVolume,
   } = useKBars();
   
   // Get selected bar
@@ -55,17 +59,55 @@ export default function Home() {
     link.click();
   }, []);
   
+  // Toggle Theme
+  const toggleTheme = useCallback(() => {
+    const newTheme = config.theme === 'light' ? 'dark' : 'light';
+    saveConfig({ ...config, theme: newTheme });
+  }, [config, saveConfig]);
+  
+  // Apply theme class to body
+  // Actually Next.js 15 app router body is in layout, but we can toggle global class via logic
+  // Since we are in client component, we can access document.body
+  if (typeof document !== 'undefined') {
+    if (config.theme === 'light') {
+      document.body.classList.add('light-theme');
+    } else {
+      document.body.classList.remove('light-theme');
+    }
+  }
+  
   // Setup keyboard handlers
   useKeyboard({
-    onNumberKey: addBar,
-    onVolumeKey: (level) => {
-      // Maps 1-9 to 10-90 volume
-      // Only set volume if we have a selection, otherwise ignore or maybe set default?
-      // User said "Shortcuts 1-9 denote strength", likely wants to SET volume of selected bar
-      if (selectedBarIds.size > 0) {
-        setComponentValue('volume', level * 10);
+    onNumberKey: (key: string) => {
+      if (key === '0') {
+        // Smart Copy Right
+        smartCopyRight();
+      } else {
+        // Templates 1-9
+        addBar(key);
       }
     },
+    onVolumeKey: (level) => {
+      // Maps 1-9 to 10-90 volume
+      // 9 -> Huge? User said "9 button increase volume huge".
+      // Let's set it to 150 for huge effect, or just 100?
+      // "let 9 button increase volume huge" vs "Shift+1-9 set volume".
+      // If 9 is pressed with Shift, volume = 100 (Max normal) or 150 (Huge).
+      // Standard is 1=10, 8=80. 9=100? or 9=200?
+      // Let's make 9 = 150 (Huge) and 0 = Smart Vol Copy.
+      if (level === 0) {
+        smartCopyVolumeRight();
+        return;
+      }
+      
+      const val = level === 9 ? 150 : level * 10;
+      
+      if (selectedBarIds.size > 0) {
+        setComponentValue('volume', val);
+      }
+    },
+    onBracketLeft: () => adjustSelectedVolume(-5),
+    onBracketRight: () => adjustSelectedVolume(5),
     onArrowUp: () => adjustComponent(2),
     onArrowDown: () => adjustComponent(-2),
     onArrowLeft: () => cycleComponent('prev'),
@@ -84,18 +126,34 @@ export default function Home() {
   
   return (
     <main>
-      <Toolbar
-        templates={config.templates}
-        onUndo={undo}
-        onRedo={redo}
-        onClear={clearAll}
-        onExport={handleExport}
-        onSelectAll={selectAll}
-        canUndo={canUndo}
-        canRedo={canRedo}
-        redMeansIncrease={config.redMeansIncrease}
-      />
-      
+      <div style={{ position: 'relative' }}>
+        <Toolbar
+          templates={config.templates}
+          onUndo={undo}
+          onRedo={redo}
+          onClear={clearAll}
+          onExport={handleExport}
+          onSelectAll={selectAll}
+          canUndo={canUndo}
+          canRedo={canRedo}
+          redMeansIncrease={config.redMeansIncrease}
+        />
+        
+        {/* Toggle Theme Button in fixed position or integrated? 
+            Let's add a small button near toolbar buttons or separate 
+            since Toolbar component is defined elsewhere.
+            I'll hack it in via absolute for now or pass context later if needed.
+        */}
+        <button
+          className="toolbar-button"
+          onClick={toggleTheme}
+          title="Toggle Theme"
+          style={{ position: 'absolute', top: 12, right: 100, zIndex: 50, padding: '4px 8px' }}
+        >
+          {config.theme === 'light' ? '🌙' : '☀️'}
+        </button>
+      </div>
+
       <KLineCanvas
         bars={bars}
         config={config}
@@ -108,6 +166,7 @@ export default function Home() {
         onMoveSelectedBars={moveSelectedBars}
         onFinalizeMoveSelectedBars={finalizeMoveSelectedBars}
         onPushUndo={pushUndo}
+        onConfigUpdate={saveConfig}
       />
       
       {!editorClosed && (

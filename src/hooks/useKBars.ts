@@ -157,6 +157,20 @@ export function useKBars() {
     saveBars(newBars);
   }, [selectedBarIds, selectedComponent, bars, pushUndo, saveBars]);
   
+  // Set absolute value for a component on all selected bars
+  const setComponentValue = useCallback((component: SelectedComponent, value: number) => {
+    if (selectedBarIds.size === 0) return;
+    pushUndo();
+
+    const newBars = bars.map(bar => {
+      if (!selectedBarIds.has(bar.id)) return bar;
+      return { ...bar, [component]: value };
+    });
+
+    setBars(newBars);
+    saveBars(newBars);
+  }, [selectedBarIds, bars, pushUndo, saveBars]);
+  
   // Move selected bars up/down (all selected bars)
   const moveBar = useCallback((delta: number) => {
     if (selectedBarIds.size === 0) return;
@@ -216,20 +230,6 @@ export function useKBars() {
     setBars(newBars);
     saveBars(newBars);
   }, [bars, pushUndo, saveBars]);
-
-  // Set absolute value for a component on all selected bars
-  const setComponentValue = useCallback((component: SelectedComponent, value: number) => {
-    if (selectedBarIds.size === 0) return;
-    pushUndo();
-
-    const newBars = bars.map(bar => {
-      if (!selectedBarIds.has(bar.id)) return bar;
-      return { ...bar, [component]: value };
-    });
-
-    setBars(newBars);
-    saveBars(newBars);
-  }, [selectedBarIds, bars, pushUndo, saveBars]);
   
   // Delete selected bars
   const deleteSelectedBar = useCallback(() => {
@@ -256,32 +256,29 @@ export function useKBars() {
     const selected = bars.filter(b => selectedBarIds.has(b.id));
     if (selected.length > 0) {
       clipboardRef.current = selected.map(b => ({ ...b })); // Deep copy
-      // console.log(`Copied ${selected.length} bars`);
     }
   }, [bars, selectedBarIds]);
+  
+  // Helper for Set creation
+  const newSet = (items: string[]) => new Set(items);
   
   // Paste bars (append to end)
   const pasteBars = useCallback(() => {
     const clipboard = clipboardRef.current;
     if (clipboard.length === 0) return;
     
-    pushUndo(); // Undo checkpoint
-    
-    // Find the last bar to determine where to start pasting
-    // Actually, user said "paste to the last", implying appending.
-    // We should maintain the relative structure of copied bars but shift them to start after the last existing bar.
+    pushUndo(); 
     
     const lastBar = bars[bars.length - 1];
     let startOpen = lastBar ? lastBar.close : 50;
     
-    // Calculate vertical offset relative to the first copied bar's open
     const firstCopied = clipboard[0];
     const openDiff = startOpen - firstCopied.open;
     
     const newBars: KBar[] = clipboard.map(clipBar => {
       return {
         ...clipBar,
-        id: generateId(), // Generate new ID
+        id: generateId(),
         open: clipBar.open + openDiff,
         close: clipBar.close + openDiff,
         high: clipBar.high + openDiff,
@@ -293,16 +290,106 @@ export function useKBars() {
     const updatedBars = [...bars, ...newBars];
     setBars(updatedBars);
     
-    // Select the newly pasted bars
     const newIds = newSet(newBars.map(b => b.id));
     setSelectedBarIds(newIds);
     
     saveBars(updatedBars);
-  }, [bars, pushUndo, saveBars]);
+  }, [bars, pushUndo, saveBars]); // newSet depends on closure but definition is static enough
 
-  // Helper for Set creation
-  const newSet = (items: string[]) => new Set(items);
+  // Smart Copy (0): Copy current bar to its right (replace if exists, append if not)
+  const smartCopyRight = useCallback(() => {
+    const selectedIndices = bars
+      .map((b, i) => selectedBarIds.has(b.id) ? i : -1)
+      .filter(i => i !== -1)
+      .sort((a, b) => a - b);
+      
+    if (selectedIndices.length === 0) return;
+    
+    const sourceIndex = selectedIndices[selectedIndices.length - 1];
+    const sourceBar = bars[sourceIndex];
+    const targetIndex = sourceIndex + 1;
+    
+    pushUndo();
+    
+    const newBarData: KBar = {
+      ...sourceBar,
+      id: generateId(),
+    };
+    
+    const newBars = [...bars];
+    
+    if (targetIndex < newBars.length) {
+      // Overwrite target
+      newBars[targetIndex] = {
+        ...newBarData,
+        id: newBars[targetIndex].id, // Keep existing ID
+      };
+    } else {
+      // Append
+      newBars.push(newBarData);
+    }
+    
+    setBars(newBars);
+    
+    const targetId = targetIndex < newBars.length ? newBars[targetIndex].id : newBarData.id;
+    setSelectedBarIds(new Set([targetId]));
+    
+    saveBars(newBars);
+  }, [bars, selectedBarIds, pushUndo, saveBars]);
+
+  // Smart Copy Volume (Shift+0): Copy volume to right
+  const smartCopyVolumeRight = useCallback(() => {
+    const selectedIndices = bars
+      .map((b, i) => selectedBarIds.has(b.id) ? i : -1)
+      .filter(i => i !== -1)
+      .sort((a, b) => a - b);
+      
+    if (selectedIndices.length === 0) return;
+    
+    const sourceIndex = selectedIndices[selectedIndices.length - 1];
+    const sourceBar = bars[sourceIndex];
+    const targetIndex = sourceIndex + 1;
+    
+    pushUndo();
+    
+    const newBars = [...bars];
+    
+    if (targetIndex < newBars.length) {
+      newBars[targetIndex] = {
+        ...newBars[targetIndex],
+        volume: sourceBar.volume
+      };
+    } else {
+      const newBarData: KBar = {
+        ...sourceBar,
+        id: generateId(),
+      };
+      newBars.push(newBarData);
+    }
+    
+    setBars(newBars);
+    
+    const targetId = targetIndex < newBars.length ? newBars[targetIndex].id : newBars[newBars.length-1].id;
+    setSelectedBarIds(new Set([targetId]));
+    
+    saveBars(newBars);
+  }, [bars, selectedBarIds, pushUndo, saveBars]);
   
+  // Adjust selected volume specifically
+  const adjustSelectedVolume = useCallback((delta: number) => {
+    if (selectedBarIds.size === 0) return;
+    pushUndo();
+    
+    const newBars = bars.map(bar => {
+      if (!selectedBarIds.has(bar.id)) return bar;
+      const newVol = Math.max(0, (bar.volume || 0) + delta);
+      return { ...bar, volume: newVol };
+    });
+    
+    setBars(newBars);
+    saveBars(newBars);
+  }, [bars, selectedBarIds, pushUndo, saveBars]);
+
   // Undo
   const undo = useCallback(() => {
     if (undoStackRef.current.length === 0) return;
@@ -359,5 +446,8 @@ export function useKBars() {
     copySelectedBars,
     pasteBars,
     setComponentValue,
+    smartCopyRight,
+    smartCopyVolumeRight,
+    adjustSelectedVolume,
   };
 }

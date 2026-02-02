@@ -29,35 +29,37 @@ export default function HelpOverlay({ isOpen, onClose }: HelpOverlayProps) {
     {
       title: 'Volume Control',
       shortcuts: [
-        { key: 'Shift + 1-9', desc: 'Set volume (1=10%, 9=90%) for selected bars' },
+        { key: 'Shift + 1-8', desc: 'Set volume 10-80%' },
+        { key: 'Shift + 9', desc: 'Set HUGE volume (150)' },
+        { key: 'Shift + 0', desc: 'Copy volume to right bar' },
+        { key: '[  ]', desc: 'Adjust volume - / + 5' },
         { key: 'Drag Vol', desc: 'Adjust volume level visually' },
       ],
     },
     {
       title: 'Selection & Clipboard',
       shortcuts: [
+        { key: '0', desc: 'Smart Copy/Replace to Right' },
+        { key: 'Ctrl+C / V', desc: 'Copy / Paste bars' },
         { key: 'Ctrl+A', desc: 'Select all bars' },
-        { key: 'Ctrl+C', desc: 'Copy selected bars' },
-        { key: 'Ctrl+V', desc: 'Paste copied bars (appends to end)' },
-        { key: 'Ctrl+Click', desc: 'Add/remove from selection' },
         { key: 'Drag Empty', desc: 'Marquee select range' },
       ],
     },
     {
       title: 'General',
       shortcuts: [
-        { key: 'Ctrl+Z', desc: 'Undo' },
-        { key: 'Ctrl+Shift+Z', desc: 'Redo' },
+        { key: 'Theme', desc: 'Toggle Light/Dark (Toolbar)' },
+        { key: 'Ctrl+Z / Y', desc: 'Undo / Redo' },
         { key: '?', desc: 'Toggle this help' },
       ],
     },
     {
       title: 'Mouse Controls',
       shortcuts: [
+        { key: 'Right-Drag', desc: 'Pan Canvas' },
+        { key: 'Scroll', desc: 'Zoom In / Out' },
         { key: 'Click bar', desc: 'Select bar' },
         { key: 'Drag handle', desc: 'Adjust component value' },
-        { key: 'Drag body', desc: 'Move bar(s) up/down' },
-        { key: 'Drag editor', desc: 'Reposition editor panel' },
       ],
     },
   ];

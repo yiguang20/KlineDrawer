@@ -96,9 +96,11 @@ export const DEFAULT_CONFIG: Config = {
   barWidth: 24,
   barGap: 8,
   allowWidthStretch: false,
+  autoScaleX: true,
   showGrid: true,
   showTimeline: true,
   showPriceAxis: true,
+  theme: 'dark',
 };
 
 // Create a KBar from a template following "close-to-open" rule

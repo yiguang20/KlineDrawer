@@ -34,11 +34,15 @@ export interface Config {
   barWidth: number;           // Pixels
   barGap: number;             // Pixels between bars
   allowWidthStretch: boolean; // Allow horizontal stretching
+  autoScaleX: boolean;        // If true, shrink bars to fit screen width
   
   // Display
   showGrid: boolean;
   showTimeline: boolean;
   showPriceAxis: boolean;
+  
+  // Theme
+  theme: 'light' | 'dark';
 }
 
 export type SelectedComponent = 'high' | 'close' | 'open' | 'low' | 'volume';

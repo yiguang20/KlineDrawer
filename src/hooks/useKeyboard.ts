@@ -19,6 +19,8 @@ interface KeyboardHandlers {
   onSelectAll?: () => void;
   onCopy?: () => void;
   onPaste?: () => void;
+  onBracketLeft?: () => void;
+  onBracketRight?: () => void;
 }
 
 export function useKeyboard(handlers: KeyboardHandlers) {
@@ -32,23 +34,34 @@ export function useKeyboard(handlers: KeyboardHandlers) {
     const isShift = e.shiftKey;
     const isAlt = e.altKey;
     
-    // Number keys 1-9
-    // Number keys 1-9 (using code to handle Shift state correctly)
-    if (e.code >= 'Digit1' && e.code <= 'Digit9') {
+    // Number keys 0-9 (using code to handle Shift state correctly)
+    if (e.code >= 'Digit0' && e.code <= 'Digit9') {
       if (!isCtrl && !isAlt) {
         const num = parseInt(e.code.replace('Digit', ''));
         if (isShift) {
-          // Shift + 1-9 for Volume
+          // Shift + 0-9 for Volume
           e.preventDefault();
           handlers.onVolumeKey?.(num);
           return;
         } else {
-          // 1-9 for Templates
+          // 0-9 for Templates commonly, but user asked for 0=SmartCopy
           e.preventDefault();
           handlers.onNumberKey(num.toString());
           return;
         }
       }
+    }
+    
+    // Brackets [ ]
+    if (e.key === '[') {
+      e.preventDefault();
+      handlers.onBracketLeft?.();
+      return;
+    }
+    if (e.key === ']') {
+      e.preventDefault();
+      handlers.onBracketRight?.();
+      return;
     }
     
     // Arrow keys

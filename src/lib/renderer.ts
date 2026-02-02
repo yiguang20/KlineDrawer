@@ -15,7 +15,39 @@ export interface RenderContext {
   selectedBarIds: Set<string>;
   selectedComponent: 'high' | 'close' | 'open' | 'low' | 'volume';
   viewRange: ViewRange;
+  panOffsetX: number;
 }
+
+// Theme Color Palettes
+const THEME_COLORS = {
+  dark: {
+    background: '#0a0a0a', // Should be clearing to transparent anyway if canvas has CSS bg? 
+    // Actually we fillRect to clear, so we need color.
+    // CSS var --background is #0a0a0a
+    bgClear: '#1a1a2e', // Match canvas gradient bottom roughly or just clear?
+    // Let's use specific color matching the gradient bottom for seamlessness or just transparent?
+    // If I use transparent, I can rely on CSS background.
+    gridLine: 'rgba(255, 255, 255, 0.04)',
+    gridText: 'rgba(255, 255, 255, 0.3)',
+    divider: 'rgba(255, 255, 255, 0.1)',
+    selection: 'rgba(64, 158, 255, 0.15)',
+    selectionShadow: 'rgba(64, 158, 255, 0.5)',
+    handle: '#ffffff',
+    handleActive: '#409eff',
+  },
+  light: {
+    background: '#ffffff',
+    bgClear: 'rgba(255, 255, 255, 0)', // Transparent to let CSS gradient show
+    gridLine: 'rgba(0, 0, 0, 0.06)',
+    gridText: 'rgba(0, 0, 0, 0.4)',
+    divider: 'rgba(0, 0, 0, 0.1)',
+    selection: 'rgba(64, 158, 255, 0.2)',
+    selectionShadow: 'rgba(64, 158, 255, 0.4)',
+    handle: '#ffffff',
+    handleBorder: '#000000',
+    handleActive: '#409eff',
+  }
+};
 
 // Calculate auto-scaling view range based on bar values
 export function calculateViewRange(bars: KBar[]): ViewRange {
@@ -74,26 +106,31 @@ export function volumeToY(volume: number, height: number, viewRange: ViewRange):
 }
 
 // Get effective bar width and gap (auto-scaling X)
-export function getLayout(width: number, barCount: number, config: Config) {
-  const minBarWidth = 4;
-  const standardTotalWidth = barCount * (config.barWidth + config.barGap) + 120; // 60px padding each side
+export function getLayout(width: number, barCount: number, config: Config, panOffsetX: number = 0) {
+  const minBarWidth = 2; // Allow smaller width for huge datasets
+  const initialStartX = 60 + panOffsetX;
   
   let validBarWidth = config.barWidth;
   let validBarGap = config.barGap;
-  const startX = 60;
+  const startX = initialStartX;
   
-  // If content exceeds width, scale down (zoom out)
-  // Actually, user wants "automated adjust and zoom out to let more bars shown"
-  // So we fit ALL bars into the screen if they don't fit
-  if (standardTotalWidth > width) {
-    const availableWidth = width - 120;
-    const ratio = availableWidth / (barCount * (config.barWidth + config.barGap));
+  // If autoScaleX is true, we force fit
+  if (config.autoScaleX) {
+    const availableWidth = width - 120; // 60px padding each side
+    const totalContentWidth = barCount * (config.barWidth + config.barGap);
     
-    validBarWidth = Math.max(config.barWidth * ratio, minBarWidth);
-    validBarGap = Math.max(config.barGap * ratio, 1);
-    
-    // If we hit min width, we might still overflow, but that's standard chart behavior
-    // (infinite scrolling would be another approach, but user asked for "zoom out")
+    if (totalContentWidth > availableWidth) {
+      const ratio = availableWidth / totalContentWidth;
+      
+      validBarWidth = Math.max(config.barWidth * ratio, minBarWidth);
+      validBarGap = Math.max(config.barGap * ratio, 0.5);
+      
+      // If we scaled down, we ignore panOffsetX to keep centered/fixed?
+      // Usually auto-fit implies fixed view.
+      // But let's respect panOffsetX if user really wants to pan the auto-fitted view?
+      // No, auto-fit means "fit to screen". Panning shouldn't be necessary or should be disabled.
+      // For simplicity, we apply panOffsetX but it might be 0 usually if autoScale is on.
+    }
   }
   
   return { barWidth: validBarWidth, barGap: validBarGap, startX };
@@ -107,17 +144,19 @@ function getBarX(index: number, layout: { barWidth: number, barGap: number, star
 // Draw the grid background
 export function drawGrid(rc: RenderContext, layout: { barWidth: number, barGap: number, startX: number }): void {
   const { ctx, width, height, config, viewRange } = rc;
-  const chartHeight = height * (1 - VOLUME_HEIGHT_RATIO) - PADDING_TOP - PRICE_VOLUME_GAP;
+  const colors = THEME_COLORS[config.theme] || THEME_COLORS.dark;
   
   // Clear canvas
-  ctx.fillStyle = '#1e1e2d'; // slightly lighter than before
-  ctx.fillRect(0, 0, width, height);
+  // Use clearRect to allow CSS background to show through (especially for gradient)
+  ctx.clearRect(0, 0, width, height);
+  
+  // Optional: Fill with semi-transparent if needed, but let's stick to clear
   
   if (!config.showGrid) return;
   
   // Draw divider between price and volume
   const volumeTop = height * (1 - VOLUME_HEIGHT_RATIO) - 10;
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+  ctx.strokeStyle = colors.divider;
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(0, volumeTop);
@@ -129,7 +168,7 @@ export function drawGrid(rc: RenderContext, layout: { barWidth: number, barGap: 
   const gridStep = range <= 10 ? 1 : range <= 50 ? 5 : range <= 100 ? 10 : range <= 500 ? 50 : 100;
   const startValue = Math.ceil(viewRange.minPrice / gridStep) * gridStep;
   
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.04)';
+  ctx.strokeStyle = colors.gridLine;
   
   // Horizontal grid (Price)
   for (let price = startValue; price <= viewRange.maxPrice; price += gridStep) {
@@ -141,7 +180,7 @@ export function drawGrid(rc: RenderContext, layout: { barWidth: number, barGap: 
     
     // Label
     if (config.showPriceAxis) {
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+      ctx.fillStyle = colors.gridText;
       ctx.font = '10px Inter, sans-serif';
       ctx.textAlign = 'right';
       ctx.fillText(price.toFixed(0), width - 10, y + 3);
@@ -149,12 +188,23 @@ export function drawGrid(rc: RenderContext, layout: { barWidth: number, barGap: 
   }
   
   // Vertical grid (Time)
-  // Determine stride based on bar width to avoid crowding
-  const stride = Math.ceil(50 / (layout.barWidth + layout.barGap));
+  const fullBarWidth = layout.barWidth + layout.barGap;
+  const stride = Math.ceil(60 / fullBarWidth); // Grid every ~60px
   
-  for (let i = 0; i < 1000; i += stride) { // Arbitrary limit, loop breaks when off-screen
+  // Find visible range to avoid looping 1000s
+  // x = startX + i * fullBarWidth
+  // 0 = startX + i * fullBarWidth -> i = -startX / fullBarWidth
+  const startI = Math.floor(-layout.startX / fullBarWidth);
+  const endI = startI + Math.ceil(width / fullBarWidth) + 1;
+  const safeStartI = Math.max(0, startI);
+  
+  // Adjust safeStartI to align with stride
+  const alignedStartI = safeStartI - (safeStartI % stride);
+  
+  for (let i = alignedStartI; i < endI + 10; i += stride) {
     const x = getBarX(i, layout) + layout.barWidth / 2;
-    if (x > width) break;
+    // Don't draw if far offscreen
+    if (x < -50 || x > width + 50) continue;
     
     ctx.beginPath();
     ctx.moveTo(x, 0);
@@ -171,11 +221,15 @@ export function drawBar(
   layout: { barWidth: number, barGap: number, startX: number }
 ): void {
   const { ctx, height, config, selectedBarIds, selectedComponent, viewRange } = rc;
+  const colors = THEME_COLORS[config.theme] || THEME_COLORS.dark;
   
   const x = getBarX(index, layout);
+  
+  // Culling: check visibility
+  if (x > rc.width + 50 || x + layout.barWidth < -50) return;
+  
   const color = getBarColor(bar, config);
   const isSelected = selectedBarIds.has(bar.id);
-  const volumeTop = height * (1 - VOLUME_HEIGHT_RATIO);
   
   // --- Price Chart ---
   const highY = priceToY(bar.high, height, viewRange);
@@ -189,10 +243,10 @@ export function drawBar(
   
   // Selection highlight
   if (isSelected) {
-    ctx.fillStyle = 'rgba(64, 158, 255, 0.15)';
+    ctx.fillStyle = colors.selection;
     ctx.fillRect(x - (layout.barGap/2), 0, layout.barWidth + layout.barGap, height);
     
-    ctx.shadowColor = 'rgba(64, 158, 255, 0.5)';
+    ctx.shadowColor = colors.selectionShadow;
     ctx.shadowBlur = 8;
   } else {
     ctx.shadowBlur = 0;
@@ -238,11 +292,8 @@ export function drawBar(
     handles.forEach(({ component, y }) => {
       const isActive = component === selectedComponent;
       
-      // Don't draw volume handle if volume component not active? 
-      // Actually draw it so user knows they can click
-      
-      ctx.fillStyle = isActive ? '#409eff' : '#ffffff';
-      ctx.strokeStyle = '#000000';
+      ctx.fillStyle = isActive ? colors.handleActive : colors.handle;
+      ctx.strokeStyle = config.theme === 'light' ? '#000' : '#000'; // Border
       ctx.lineWidth = 1;
       
       ctx.beginPath();
@@ -251,7 +302,7 @@ export function drawBar(
       ctx.stroke();
       
       if (isActive && layout.barWidth > 12) {
-        ctx.fillStyle = '#409eff';
+        ctx.fillStyle = colors.handleActive;
         ctx.font = 'bold 10px Inter, sans-serif';
         ctx.textAlign = 'left';
         ctx.fillText(component.toUpperCase(), x + layout.barWidth + 4, y + 3);
@@ -261,8 +312,8 @@ export function drawBar(
 }
 
 export function render(rc: RenderContext, bars: KBar[]): void {
-  // Calculate layout (auto-fit X)
-  const layout = getLayout(rc.width, bars.length, rc.config);
+  // Calculate layout (auto-fit X or manual pan)
+  const layout = getLayout(rc.width, bars.length, rc.config, rc.panOffsetX);
   
   drawGrid(rc, layout);
   bars.forEach((bar, index) => {
@@ -275,9 +326,10 @@ export function getBarIndexAtX(
   x: number,
   bars: KBar[],
   config: Config,
-  width: number
+  width: number,
+  panOffsetX: number = 0
 ): number | null {
-  const layout = getLayout(width, bars.length, config);
+  const layout = getLayout(width, bars.length, config, panOffsetX);
   
   // Inverse of getBarX
   const index = Math.floor((x - layout.startX) / (layout.barWidth + layout.barGap));
@@ -314,7 +366,8 @@ export function getComponentAtY(
   }
   
   // Volume handle (top of volume bar)
-  const volY = height - 10 - Math.abs(volumeToY(bar.volume || 0, height, viewRange) - (height - 10));
+  const volHeight = Math.abs(volumeToY(bar.volume || 0, height, viewRange) - (height - 10));
+  const volY = height - 10 - volHeight;
   if (Math.abs(y - volY) < threshold) return 'volume';
   
   return null;
@@ -329,18 +382,10 @@ export function isInsideBar(
   height: number,
   config: Config,
   viewRange: ViewRange,
-  width: number
+  width: number,
+  panOffsetX: number = 0
 ): boolean {
-  const layout = getLayout(width, 1, config); // Just need width/gap potentially? No, specific layout
-  // We need the ACTUAL layout used in render
-  // This is a bit inefficient re-calculating layout everywhere, but fine for now
-  
-  // Wait, I can't access bars.length here easily to get global layout.
-  // I need to change signature or pass layout.
-  // For now let's assume standard layout if we can't get global context, 
-  // BUT the mouse event handler in KLineCanvas DOES have access to bars.length.
-  
-  // Let's rely on getBarIndexAtX to find the bar, and this function just checks Y
+  // We need to check Y-bounds. X-bounds is handled by getBarIndexAtX caller
   
   const highY = priceToY(bar.high, height, viewRange);
   const lowY = priceToY(bar.low, height, viewRange);
