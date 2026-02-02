@@ -406,7 +406,7 @@ export function useKBars() {
     saveBars(newBars);
   }, [bars, selectedBarIds, pushUndo, saveBars]);
 
-  // Add a "Limit" bar (10% movement, 10 volume)
+  // Add a "Limit" bar (10% movement, 2 volume)
   const addLimitBar = useCallback((type: 'up' | 'down') => {
     pushUndo();
     
@@ -414,13 +414,17 @@ export function useKBars() {
     const baseOpen = lastBar ? lastBar.close : 50;
     
     const targetPrice = type === 'up' ? baseOpen * 1.1 : baseOpen * 0.9;
+    
+    // Use a tiny epsilon for color logic (isBullish)
+    // Up: close = target + eps, Down: close = target - eps
+    const eps = 0.00001;
     const newBar: KBar = {
       id: generateId(),
       open: targetPrice,
-      close: targetPrice,
-      high: targetPrice,
-      low: targetPrice,
-      volume: 10, // Very low volume for limit bars
+      close: type === 'up' ? targetPrice + eps : targetPrice - eps,
+      high: type === 'up' ? targetPrice + eps : targetPrice,
+      low: type === 'up' ? targetPrice : targetPrice - eps,
+      volume: 2, // Very low volume (1 or 2)
     };
     
     const newBars = [...bars, newBar];
