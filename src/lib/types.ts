@@ -9,6 +9,34 @@ export interface KBar {
   volume: number;  // 0-100 relative volume
 }
 
+// Drawing types
+export interface DrawingPoint {
+  barIndex: number;
+  price: number;
+}
+
+export type DrawingType = 'line' | 'box' | 'trend';
+
+export interface Drawing {
+  id: string;
+  type: DrawingType;
+  points: DrawingPoint[];
+  color: string;
+  lineWidth?: number;
+}
+
+export interface DrawingState {
+  drawings: Drawing[];
+  activeDrawing: Drawing | null;
+}
+
+export interface ViewRange {
+  minPrice: number;
+  maxPrice: number;
+  minVolume: number;
+  maxVolume: number;
+}
+
 export interface BarTemplate {
   id: string;
   name: string;
@@ -57,10 +85,6 @@ export interface AppState {
 }
 
 // Helper functions
-export function generateId(): string {
-  return Math.random().toString(36).substring(2, 9);
-}
-
 export function isBullish(bar: KBar): boolean {
   return bar.close > bar.open;
 }

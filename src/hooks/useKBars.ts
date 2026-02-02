@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useCallback, useRef, useEffect } from 'react';
-import { KBar, Config, generateId, SelectedComponent } from '@/lib/types';
+import { KBar, Config, SelectedComponent } from '@/lib/types';
+import { generateId } from '@/lib/utils';
 import { DEFAULT_CONFIG, createBarFromTemplate } from '@/lib/templates';
 
 const STORAGE_KEY = 'kline-drawer-config';
@@ -114,9 +115,13 @@ export function useKBars() {
   }, []);
   
   // Select multiple bars by range
-  const selectBarsInRange = useCallback((startIndex: number, endIndex: number) => {
-    const minIdx = Math.min(startIndex, endIndex);
-    const maxIdx = Math.max(startIndex, endIndex);
+  const selectBarsInRange = useCallback((startId: string, endId: string) => {
+    const startIdx = bars.findIndex(b => b.id === startId);
+    const endIdx = bars.findIndex(b => b.id === endId);
+    if (startIdx === -1 || endIdx === -1) return;
+    
+    const minIdx = Math.min(startIdx, endIdx);
+    const maxIdx = Math.max(startIdx, endIdx);
     const ids = bars.slice(minIdx, maxIdx + 1).map(b => b.id);
     setSelectedBarIds(new Set(ids));
   }, [bars]);
@@ -401,6 +406,30 @@ export function useKBars() {
     saveBars(newBars);
   }, [bars, selectedBarIds, pushUndo, saveBars]);
 
+  // Add a "Limit" bar (10% movement, 10 volume)
+  const addLimitBar = useCallback((type: 'up' | 'down') => {
+    pushUndo();
+    
+    const lastBar = bars[bars.length - 1];
+    const baseOpen = lastBar ? lastBar.close : 50;
+    
+    const targetPrice = type === 'up' ? baseOpen * 1.1 : baseOpen * 0.9;
+    const newBar: KBar = {
+      id: generateId(),
+      open: targetPrice,
+      close: targetPrice,
+      high: targetPrice,
+      low: targetPrice,
+      volume: 10, // Very low volume for limit bars
+    };
+    
+    const newBars = [...bars, newBar];
+    setBars(newBars);
+    setSelectedBarIds(new Set([newBar.id]));
+    setSelectedComponent('close');
+    saveBars(newBars);
+  }, [bars, pushUndo, saveBars]);
+
   // Undo
   const undo = useCallback(() => {
     if (undoStackRef.current.length === 0) return;
@@ -460,5 +489,6 @@ export function useKBars() {
     smartCopyRight,
     smartCopyVolumeRight,
     adjustSelectedVolume,
+    addLimitBar,
   };
 }

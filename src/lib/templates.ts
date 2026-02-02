@@ -1,4 +1,5 @@
-import { BarTemplate, Config, generateId } from './types';
+import { BarTemplate, Config } from './types';
+import { generateId } from './utils';
 
 // Default bar templates
 export const DEFAULT_TEMPLATES: BarTemplate[] = [

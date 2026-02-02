@@ -7,9 +7,11 @@ import BarEditor from '@/components/BarEditor';
 import HelpOverlay from '@/components/HelpOverlay';
 import { useKBars } from '@/hooks/useKBars';
 import { useKeyboard } from '@/hooks/useKeyboard';
+import { useDrawings } from '@/hooks/useDrawings';
 
 export default function Home() {
   const [editorClosed, setEditorClosed] = useState(false);
+  const [activeTool, setActiveTool] = useState<string | null>(null);
   
   const {
     bars,
@@ -42,7 +44,17 @@ export default function Home() {
     smartCopyRight,
     smartCopyVolumeRight,
     adjustSelectedVolume,
+    addLimitBar,
   } = useKBars();
+
+  const drawingsHook = useDrawings();
+  const drawings = drawingsHook.drawings;
+  const selectedDrawingId = drawingsHook.selectedDrawingId;
+  const addDrawing = drawingsHook.addDrawing;
+  const updateDrawing = drawingsHook.updateDrawing;
+  const deleteDrawing = drawingsHook.deleteDrawing;
+  const clearDrawings = drawingsHook.clearDrawings;
+  const selectDrawing = drawingsHook.selectDrawing;
   
   // Get selected bar
   const selectedBar = bars.find(b => b.id === selectedBarId) || null;
@@ -73,6 +85,10 @@ export default function Home() {
     }
   }
   
+  const handleScaleToFit = useCallback(() => {
+    saveConfig({ ...config, autoScaleX: true });
+  }, [config, saveConfig]);
+
   // Setup keyboard handlers
   useKeyboard({
     onNumberKey: (key: string) => {
@@ -112,6 +128,8 @@ export default function Home() {
     // Help key (?) removed or redirect to settings? 
     // We can just remove it or maybe flash a message, but simplest is remove.
     onHelp: () => {}, 
+    onLimitUp: () => addLimitBar('up'),
+    onLimitDown: () => addLimitBar('down'),
   });
   
   return (
@@ -121,13 +139,19 @@ export default function Home() {
           templates={config.templates}
           onUndo={undo}
           onRedo={redo}
-          onClear={clearAll}
+          onClear={() => { clearAll(); clearDrawings(); }}
           onExport={handleExport}
           onSelectAll={selectAll}
           canUndo={canUndo}
           canRedo={canRedo}
           redMeansIncrease={config.redMeansIncrease}
           onToggleEditor={() => setEditorClosed(prev => !prev)}
+          onFitScreen={handleScaleToFit}
+          activeTool={activeTool}
+          onSelectTool={setActiveTool}
+          onDeleteDrawing={() => selectedDrawingId && deleteDrawing(selectedDrawingId)}
+          onClearDrawings={clearDrawings}
+          selectedDrawingId={selectedDrawingId}
         />
         
         <button
@@ -140,20 +164,28 @@ export default function Home() {
         </button>
       </div>
 
-      <KLineCanvas
-        bars={bars}
-        config={config}
-        selectedBarIds={selectedBarIds}
-        selectedComponent={selectedComponent}
-        onSelectBar={selectBar}
-        onSelectBarsInRange={selectBarsInRange}
-        onSelectComponent={setSelectedComponent}
-        onUpdateComponent={updateBarComponent}
-        onMoveSelectedBars={moveSelectedBars}
-        onFinalizeMoveSelectedBars={finalizeMoveSelectedBars}
-        onPushUndo={pushUndo}
-        onConfigUpdate={saveConfig}
-      />
+      <div className="main-content" style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
+        <KLineCanvas
+          bars={bars}
+          config={config}
+          selectedBarIds={selectedBarIds}
+          selectedComponent={selectedComponent}
+          onSelectBar={selectBar}
+          onSelectBarsInRange={selectBarsInRange}
+          onSelectComponent={(comp) => comp && setSelectedComponent(comp)}
+          onUpdateComponent={(barId, comp, val) => updateBarComponent(barId, comp as any, val)}
+          onMoveSelectedBars={moveSelectedBars}
+          onFinalizeMoveSelectedBars={finalizeMoveSelectedBars}
+          onPushUndo={pushUndo}
+          onConfigUpdate={saveConfig}
+          activeTool={activeTool}
+          drawings={drawings}
+          onAddDrawing={addDrawing}
+          onUpdateDrawing={updateDrawing}
+          onSelectDrawing={selectDrawing}
+          selectedDrawingId={selectedDrawingId}
+        />
+      </div>
       
       {!editorClosed && (
         <BarEditor

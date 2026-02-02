@@ -1,11 +1,4 @@
-import { KBar, Config, getBarColor } from './types';
-
-export interface ViewRange {
-  minPrice: number;
-  maxPrice: number;
-  minVolume: number;
-  maxVolume: number;
-}
+import { KBar, Config, getBarColor, SelectedComponent, ViewRange, Drawing } from './types';
 
 export interface RenderContext {
   ctx: CanvasRenderingContext2D;
@@ -13,9 +6,10 @@ export interface RenderContext {
   height: number;
   config: Config;
   selectedBarIds: Set<string>;
-  selectedComponent: 'high' | 'close' | 'open' | 'low' | 'volume';
+  selectedComponent: SelectedComponent | null;
   viewRange: ViewRange;
   panOffsetX: number;
+  drawings: Drawing[];
 }
 
 // Theme Color Palettes
@@ -49,35 +43,47 @@ const THEME_COLORS = {
   }
 };
 
-// Calculate auto-scaling view range based on bar values
-export function calculateViewRange(bars: KBar[]): ViewRange {
+// Calculate price and volume range for proper scaling
+export function calculateViewRange(bars: KBar[], visibleIndices?: { start: number; end: number }): ViewRange {
   if (bars.length === 0) {
     return { minPrice: 0, maxPrice: 100, minVolume: 0, maxVolume: 100 };
   }
   
-  let minPrice = Infinity;
-  let maxPrice = -Infinity;
-  let maxVolume = 0;
-  
-  for (const bar of bars) {
-    minPrice = Math.min(minPrice, bar.low);
-    maxPrice = Math.max(maxPrice, bar.high);
-    maxVolume = Math.max(maxVolume, bar.volume || 0);
+  const targetBars = visibleIndices 
+    ? bars.slice(Math.max(0, visibleIndices.start), Math.min(bars.length, visibleIndices.end + 1))
+    : bars;
+
+  if (targetBars.length === 0) {
+    // Fallback if no bars visible or slice empty
+    const lastBar = bars[bars.length - 1];
+    return { 
+      minPrice: lastBar.low * 0.9, 
+      maxPrice: lastBar.high * 1.1, 
+      minVolume: 0,
+      maxVolume: lastBar.volume || 100 
+    };
   }
   
-  // Add padding to price range
-  const range = maxPrice - minPrice;
-  const paddingAmount = Math.max(range * 0.1, 5); // 10% padding
+  let minPrice = Infinity;
+  let maxPrice = -Infinity;
+  let maxVolume = 1; // Prevent division by zero
   
-  // Ensure we have some range even if flat
-  const effectiveMin = minPrice - paddingAmount;
-  const effectiveMax = maxPrice + paddingAmount;
+  targetBars.forEach(bar => {
+    minPrice = Math.min(minPrice, bar.low);
+    maxPrice = Math.max(maxPrice, bar.high, bar.open, bar.close); // Check all price points
+    maxVolume = Math.max(maxVolume, bar.volume || 0);
+  });
+  
+  // Add some padding to price range
+  let priceRange = maxPrice - minPrice;
+  if (priceRange <= 0) priceRange = maxPrice * 0.1 || 10;
+  const padding = priceRange * 0.05; // 5% padding is usually enough
   
   return {
-    minPrice: effectiveMin,
-    maxPrice: effectiveMax,
+    minPrice: minPrice - padding,
+    maxPrice: maxPrice + padding,
     minVolume: 0,
-    maxVolume: Math.max(maxVolume * 1.2, 100), // 20% top padding for volume
+    maxVolume: maxVolume * 1.1, // 10% padding for volume
   };
 }
 
@@ -118,16 +124,11 @@ export function getLayout(width: number, barCount: number, config: Config, panOf
   // If autoScaleX is true, we force fit
   if (config.autoScaleX) {
     const availableWidth = width - 120; // 60px padding each side
-    const totalContentWidth = barCount * (config.barWidth + config.barGap);
+    const totalContentWidthWithoutFitting = barCount * (config.barWidth + config.barGap);
     
-    // Only shrink if needed? standardTotalWidth > width?
-    // User wants "Auto Zoom" aka "Infinite Canvas auto-scaling".
-    // If autoScaleX is true, we ALWAYS fit? Or only if overflowing?
-    // "Prevent fixed limits, allowing for zooming out".
-    // Best behavior: If overflowing, shrink. If underflowing, use config width.
-    if (totalContentWidth > availableWidth) {
-      const ratio = availableWidth / totalContentWidth;
-      
+    // Only shrink if the content would overflow the available width
+    if (totalContentWidthWithoutFitting > availableWidth && availableWidth > 0) {
+      const ratio = availableWidth / totalContentWidthWithoutFitting;
       validBarWidth = Math.max(config.barWidth * ratio, minBarWidth);
       validBarGap = Math.max(config.barGap * ratio, 0.5);
     }
@@ -311,6 +312,45 @@ export function drawBar(
   }
 }
 
+// Draw technical analysis drawings
+export function drawDrawings(rc: RenderContext, bars: KBar[]): void {
+  const { ctx, height, config, viewRange, width, panOffsetX, drawings } = rc;
+  const layout = getLayout(width, bars.length, config, panOffsetX);
+
+  drawings.forEach(drawing => {
+    ctx.strokeStyle = drawing.color;
+    ctx.lineWidth = drawing.lineWidth || 2;
+    ctx.beginPath();
+
+    const pts = drawing.points.map(p => ({
+      x: getBarX(p.barIndex, layout) + layout.barWidth / 2,
+      y: priceToY(p.price, height, viewRange)
+    }));
+
+    if (drawing.type === 'line' || drawing.type === 'trend') {
+      if (pts.length >= 2) {
+        ctx.moveTo(pts[0].x, pts[0].y);
+        ctx.lineTo(pts[1].x, pts[1].y);
+        ctx.stroke();
+      }
+    } else if (drawing.type === 'box') {
+      if (pts.length >= 2) {
+        const x = Math.min(pts[0].x, pts[1].x);
+        const y = Math.min(pts[0].y, pts[1].y);
+        const w = Math.abs(pts[1].x - pts[0].x);
+        const h = Math.abs(pts[1].y - pts[0].y);
+        
+        ctx.strokeRect(x, y, w, h);
+        
+        ctx.globalAlpha = 0.1;
+        ctx.fillStyle = drawing.color;
+        ctx.fillRect(x, y, w, h);
+        ctx.globalAlpha = 1.0;
+      }
+    }
+  });
+}
+
 export function render(rc: RenderContext, bars: KBar[]): void {
   // Calculate layout (auto-fit X or manual pan)
   const layout = getLayout(rc.width, bars.length, rc.config, rc.panOffsetX);
@@ -319,6 +359,8 @@ export function render(rc: RenderContext, bars: KBar[]): void {
   bars.forEach((bar, index) => {
     drawBar(rc, bar, index, layout);
   });
+  
+  drawDrawings(rc, bars);
 }
 
 // Get bar index at X
@@ -405,7 +447,7 @@ export function isInsideBar(
 
 // Helpers to get value from Y (inverse)
 export function yToPrice(y: number, height: number, viewRange: ViewRange): number {
-  const chartHeight = height * (1 - VOLUME_HEIGHT_RATIO) - PADDING_TOP - PRICE_VOLUME_GAP;
+  const chartHeight = height * (1 - VOLUME_HEIGHT_RATIO) - PADDING_TOP - PRICE_VOLUME_GAP - BOTTOM_PADDING/2;
   const priceRange = viewRange.maxPrice - viewRange.minPrice;
   
   // Inverse of priceToY

@@ -1,42 +1,69 @@
 'use client';
 
-import { useRef, useEffect, useCallback, useState } from 'react';
-import { KBar, Config, SelectedComponent } from '@/lib/types';
-import { 
-  render, 
-  getBarIndexAtX, 
-  getComponentAtY, 
-  yToPrice, 
-  yToVolume, 
-  calculateViewRange, 
-  isInsideBar, 
-  getLayout 
-} from '@/lib/renderer';
+import React, { useRef, useEffect, useState, useCallback, useMemo } from 'react';
+import { KBar, Config, SelectedComponent, ViewRange, Drawing, DrawingPoint, DrawingType } from '@/lib/types';
+import { getLayout, render, priceToY, yToPrice, calculateViewRange, getBarIndexAtX, isInsideBar, getComponentAtY } from '@/lib/renderer';
+import { generateId } from '@/lib/utils';
 
 interface KLineCanvasProps {
   bars: KBar[];
   config: Config;
   selectedBarIds: Set<string>;
-  selectedComponent: SelectedComponent;
-  onSelectBar: (barId: string | null, addToSelection?: boolean) => void;
-  onSelectBarsInRange: (startIndex: number, endIndex: number) => void;
-  onSelectComponent: (component: SelectedComponent) => void;
-  onUpdateComponent: (barId: string, component: SelectedComponent, value: number) => void;
-  onMoveSelectedBars: (deltaY: number) => void;
+  selectedComponent: SelectedComponent | null;
+  onSelectBar: (id: string | null, multi?: boolean) => void;
+  onSelectBarsInRange: (startId: string, endId: string) => void;
+  onSelectComponent: (component: SelectedComponent | null) => void;
+  onUpdateComponent: (barId: string, component: string, value: number) => void;
+  onMoveSelectedBars: (deltaIndices: number, deltaPrice: number) => void;
   onFinalizeMoveSelectedBars: () => void;
   onPushUndo: () => void;
-  onConfigUpdate: (newConfig: Config) => void;
+  onConfigUpdate: (config: Config) => void;
+  activeTool: string | null;
+  drawings: Drawing[];
+  onAddDrawing: (drawing: Drawing) => void;
+  onUpdateDrawing: (id: string, updates: Partial<Drawing>) => void;
+  onSelectDrawing: (id: string | null) => void;
+  selectedDrawingId: string | null;
+}
+
+// Distance from point to line segment
+function distToSegment(p: { x: number; y: number }, v: { x: number; y: number }, w: { x: number; y: number }) {
+  const l2 = Math.pow(v.x - w.x, 2) + Math.pow(v.y - w.y, 2);
+  if (l2 === 0) return Math.sqrt(Math.pow(p.x - v.x, 2) + Math.pow(p.y - v.y, 2));
+  let t = ((p.x - v.x) * (w.x - v.x) + (p.y - v.y) * (w.y - v.y)) / l2;
+  t = Math.max(0, Math.min(1, t));
+  return Math.sqrt(Math.pow(p.x - (v.x + t * (w.x - v.x)), 2) + Math.pow(p.y - (v.y + t * (w.y - v.y)), 2));
+}
+
+function isPointNearDrawing(x: number, y: number, drawing: Drawing, height: number, viewRange: ViewRange, layout: any): boolean {
+  const pts = drawing.points.map(p => ({
+    x: layout.startX + p.barIndex * (layout.barWidth + layout.barGap) + layout.barWidth / 2,
+    y: priceToY(p.price, height, viewRange)
+  }));
+
+  if (drawing.type === 'line' || drawing.type === 'trend') {
+    if (pts.length < 2) return false;
+    return distToSegment({ x, y }, pts[0], pts[1]) < 10;
+  } else if (drawing.type === 'box') {
+    if (pts.length < 2) return false;
+    const minX = Math.min(pts[0].x, pts[1].x);
+    const maxX = Math.max(pts[0].x, pts[1].x);
+    const minY = Math.min(pts[0].y, pts[1].y);
+    const maxY = Math.max(pts[0].y, pts[1].y);
+    return x >= minX - 5 && x <= maxX + 5 && y >= minY - 5 && y <= maxY + 5;
+  }
+  return false;
 }
 
 // Get which bar indices fall within a screen X range
-function getBarsInXRange(startX: number, endX: number, barCount: number, config: Config, width: number, panOffsetX: number): number[] {
+function getBarsInXRange(startX: number, endX: number, bars: KBar[], config: Config, width: number, panOffsetX: number): number[] {
   const indices: number[] = [];
-  const layout = getLayout(width, barCount, config, panOffsetX);
+  const layout = getLayout(width, bars.length, config, panOffsetX);
   
   const minX = Math.min(startX, endX);
   const maxX = Math.max(startX, endX);
   
-  for (let i = 0; i < barCount; i++) {
+  for (let i = 0; i < bars.length; i++) {
     const barX = layout.startX + i * (layout.barWidth + layout.barGap);
     const barRight = barX + layout.barWidth;
     
@@ -62,26 +89,92 @@ export default function KLineCanvas({
   onFinalizeMoveSelectedBars,
   onPushUndo,
   onConfigUpdate,
+  activeTool,
+  drawings,
+  onAddDrawing,
+  onUpdateDrawing,
+  onSelectDrawing,
+  selectedDrawingId,
 }: KLineCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-  
+  const [panOffsetX, setPanOffsetX] = useState(0);
+
   // Drag state
   const [isDragging, setIsDragging] = useState(false);
-  const [dragMode, setDragMode] = useState<'component' | 'bar' | 'marquee' | 'pan' | null>(null);
+  const [dragMode, setDragMode] = useState<'component' | 'bar' | 'marquee' | 'pan' | 'drawing' | 'moveDrawing' | null>(null);
   const dragStartRef = useRef<{ x: number; y: number; barValues: Map<string, KBar>; panStart: number } | null>(null);
   const dragBarIdRef = useRef<string | null>(null);
   const dragComponentRef = useRef<SelectedComponent | null>(null);
-  
-  // Pan state
-  const [panOffsetX, setPanOffsetX] = useState(0);
-  
-  // Marquee selection state
   const [marquee, setMarquee] = useState<{ startX: number; startY: number; endX: number; endY: number } | null>(null);
-  
-  // View range for auto-scaling
-  const viewRange = calculateViewRange(bars);
-  
+  const [activeDrawingId, setActiveDrawingId] = useState<string | null>(null);
+
+  // Memoize current view range based on visibility
+  const viewRange = useMemo(() => {
+    if (bars.length === 0) return { minPrice: 0, maxPrice: 100, minVolume: 0, maxVolume: 100 };
+    
+    // We need width for layout calculation
+    const dpr = window.devicePixelRatio || 1;
+    const width = canvasRef.current ? canvasRef.current.width / dpr : 800; // Default width if canvas not yet rendered
+    const layout = getLayout(width, bars.length, config, panOffsetX);
+    
+    const firstVisibleIdx = Math.max(0, Math.floor((0 - layout.startX) / (layout.barWidth + layout.barGap)));
+    const lastVisibleIdx = Math.min(bars.length - 1, Math.ceil((width - layout.startX) / (layout.barWidth + layout.barGap)));
+    
+    return calculateViewRange(bars, { start: firstVisibleIdx, end: lastVisibleIdx });
+  }, [bars, config, panOffsetX]);
+
+  // Render the canvas
+  const renderCanvas = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    
+    const dpr = window.devicePixelRatio || 1;
+    const width = canvas.width / dpr;
+    const height = canvas.height / dpr;
+
+    render(
+      { ctx, width, height, config, selectedBarIds, selectedComponent, viewRange, panOffsetX, drawings },
+      bars
+    );
+    
+    // Highlight selected drawing
+    if (selectedDrawingId) {
+      const drawing = drawings.find(d => d.id === selectedDrawingId);
+      if (drawing) {
+        const layout = getLayout(width, bars.length, config, panOffsetX);
+        ctx.strokeStyle = '#409eff';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([2, 2]);
+        
+        drawing.points.forEach(p => {
+          const px = layout.startX + p.barIndex * (layout.barWidth + layout.barGap) + layout.barWidth / 2;
+          const py = priceToY(p.price, height, viewRange);
+          ctx.beginPath();
+          ctx.arc(px, py, 4, 0, Math.PI * 2);
+          ctx.stroke();
+        });
+        ctx.setLineDash([]);
+      }
+    }
+    
+    // Render Marquee
+    if (marquee) {
+      ctx.strokeStyle = '#409eff';
+      ctx.setLineDash([5, 5]);
+      ctx.strokeRect(
+        marquee.startX, 
+        marquee.startY, 
+        marquee.endX - marquee.startX, 
+        marquee.endY - marquee.startY
+      );
+      ctx.setLineDash([]);
+    }
+  }, [bars, config, selectedBarIds, selectedComponent, panOffsetX, marquee, viewRange, drawings, selectedDrawingId]);
+
   // Resize canvas to fit container
   const resizeCanvas = useCallback(() => {
     const canvas = canvasRef.current;
@@ -100,63 +193,23 @@ export default function KLineCanvas({
     if (ctx) {
       ctx.scale(dpr, dpr);
     }
-  }, []);
-  
-  // Render the canvas (including marquee)
-  const renderCanvas = useCallback(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    
-    const dpr = window.devicePixelRatio || 1;
-    const width = canvas.width / dpr;
-    const height = canvas.height / dpr;
-    
-    render(
-      { ctx, width, height, config, selectedBarIds, selectedComponent, viewRange, panOffsetX },
-      bars
-    );
-    
-    // Draw marquee selection rectangle
-    if (marquee) {
-      const x = Math.min(marquee.startX, marquee.endX);
-      const y = Math.min(marquee.startY, marquee.endY);
-      const w = Math.abs(marquee.endX - marquee.startX);
-      const h = Math.abs(marquee.endY - marquee.startY);
-      
-      const themeColor = config.theme === 'light' ? 'rgba(64, 158, 255, 0.4)' : 'rgba(64, 158, 255, 0.6)';
-      const fillColor = config.theme === 'light' ? 'rgba(64, 158, 255, 0.1)' : 'rgba(64, 158, 255, 0.15)';
-      
-      ctx.fillStyle = fillColor;
-      ctx.fillRect(x, y, w, h);
-      
-      ctx.strokeStyle = themeColor;
-      ctx.lineWidth = 1;
-      ctx.setLineDash([5, 3]);
-      ctx.strokeRect(x, y, w, h);
-      ctx.setLineDash([]);
-    }
-  }, [bars, config, selectedBarIds, selectedComponent, viewRange, marquee, panOffsetX]);
-  
-  // Handle resize
+    renderCanvas();
+  }, [renderCanvas]);
+
   useEffect(() => {
     resizeCanvas();
     window.addEventListener('resize', resizeCanvas);
     return () => window.removeEventListener('resize', resizeCanvas);
   }, [resizeCanvas]);
-  
-  // Render on state change
+
   useEffect(() => {
     renderCanvas();
   }, [renderCanvas]);
-  
+
   // Wheel handler for Zoom
   const handleWheel = useCallback((e: React.WheelEvent<HTMLCanvasElement>) => {
     e.preventDefault();
     
-    // Calculate current effective bar width first
     let currentBarWidth = config.barWidth;
     
     if (config.autoScaleX) {
@@ -169,22 +222,14 @@ export default function KLineCanvas({
       }
     }
     
-    // Zoom logic
-    // DeltaY negative = zoom in (scroll up)
-    // DeltaY positive = zoom out (scroll down)
-    
     let newBarWidth = currentBarWidth;
     let newAuto = config.autoScaleX;
-    
-    // Zoom sensitivity
     const zoomFactor = 1.1;
     
     if (e.deltaY < 0) {
-      // Zoom IN (increase width)
       newBarWidth = Math.min(200, currentBarWidth * zoomFactor); 
       newAuto = false;
     } else {
-      // Zoom OUT (decrease width)
       newBarWidth = Math.max(2, currentBarWidth / zoomFactor);
       newAuto = false;
     }
@@ -194,7 +239,6 @@ export default function KLineCanvas({
         ...config, 
         barWidth: newBarWidth,
         autoScaleX: newAuto,
-        // Scale gap proportionally, but keep it sane
         barGap: Math.max(1, config.barGap * (newBarWidth / (currentBarWidth || 1)))
       });
     }
@@ -205,8 +249,7 @@ export default function KLineCanvas({
     const canvas = canvasRef.current;
     if (!canvas) return;
     
-    // Check for Right Click for Panning
-    if (e.button === 2) {
+    if (e.button === 2) { // Right-click for pan
       e.preventDefault();
       setIsDragging(true);
       setDragMode('pan');
@@ -221,12 +264,46 @@ export default function KLineCanvas({
     const height = canvas.height / dpr;
     const width = canvas.width / dpr;
     
+    // Handle Drawing tool start
+    if (activeTool) {
+      const barIndex = getBarIndexAtX(x, bars, config, width, panOffsetX);
+      const price = yToPrice(y, height, viewRange);
+      
+      if (barIndex !== null) {
+        const newDrawingId = generateId();
+        const newDrawing: Drawing = {
+          id: newDrawingId,
+          type: activeTool as DrawingType,
+          points: [{ barIndex, price }, { barIndex, price }],
+          color: '#409eff',
+        };
+        onAddDrawing(newDrawing);
+        setActiveDrawingId(newDrawingId);
+        setIsDragging(true);
+        setDragMode('drawing');
+        return;
+      }
+    }
+
+    // Check Drawing hit (if no active tool)
+    if (!activeTool) {
+      const layout = getLayout(width, bars.length, config, panOffsetX);
+      const hitDrawing = drawings.find(d => isPointNearDrawing(x, y, d, height, viewRange, layout));
+      if (hitDrawing) {
+        onSelectDrawing(hitDrawing.id);
+        setIsDragging(true);
+        setDragMode('moveDrawing');
+        dragStartRef.current = { x, y, barValues: new Map(), panStart: 0 };
+        return;
+      } else {
+        onSelectDrawing(null);
+      }
+    }
+
     const barIndex = getBarIndexAtX(x, bars, config, width, panOffsetX);
     
-    // Detect hit
     let hitComponent: SelectedComponent | null = null;
     let hitBarId: string | null = null;
-    let hitBody = false;
     
     if (barIndex !== null) {
       const bar = bars[barIndex];
@@ -236,7 +313,6 @@ export default function KLineCanvas({
         hitComponent = component;
         hitBarId = bar.id;
       } else if (isInsideBar(x, y, bar, barIndex, height, config, viewRange, width, panOffsetX)) {
-        hitBody = true;
         hitBarId = bar.id;
       }
     }
@@ -252,8 +328,7 @@ export default function KLineCanvas({
        setDragMode('component');
        dragBarIdRef.current = hitBarId;
        dragComponentRef.current = hitComponent;
-    } else if (hitBody && hitBarId) {
-      // Clicked inside bar body - start dragging bar(s)
+    } else if (hitBarId) { // Clicked inside bar body - start dragging bar(s)
       const isCtrlPressed = e.ctrlKey || e.metaKey;
       if (!selectedBarIds.has(hitBarId)) {
         onSelectBar(hitBarId, isCtrlPressed);
@@ -264,7 +339,7 @@ export default function KLineCanvas({
       // Store start position and initial bar values
       const barValues = new Map<string, KBar>();
       bars.forEach(b => barValues.set(b.id, { ...b }));
-      dragStartRef.current = { x, y, barValues, panStart: 0 };
+      dragStartRef.current = { x, y, barValues, panStart: 0 }; // panStart not used for bar drag
       
       setIsDragging(true);
       setDragMode('bar');
@@ -277,9 +352,9 @@ export default function KLineCanvas({
       setMarquee({ startX: x, startY: y, endX: x, endY: y });
       setIsDragging(true);
       setDragMode('marquee');
-      dragStartRef.current = { x, y, barValues: new Map(), panStart: 0 };
+      dragStartRef.current = { x, y, barValues: new Map(), panStart: 0 }; // panStart not used for marquee
     }
-  }, [bars, config, selectedBarIds, viewRange, panOffsetX, onSelectBar, onSelectComponent, onPushUndo]);
+  }, [bars, config, selectedBarIds, viewRange, panOffsetX, onSelectBar, onSelectComponent, onPushUndo, activeTool, onAddDrawing, drawings, onSelectDrawing]);
   
   const handleMouseMove = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
     if (!isDragging) return;
@@ -294,72 +369,114 @@ export default function KLineCanvas({
     const height = canvas.height / dpr;
     const width = canvas.width / dpr;
     
-    if (dragMode === 'pan' && dragStartRef.current) {
-        // Panning logic
-        const deltaX = e.clientX - dragStartRef.current.x;
-        setPanOffsetX(dragStartRef.current.panStart + deltaX);
-        
-        // If panning, we might want to disable auto-fit if it was on?
-        // Let's assume user wants to pan manually, so update config only if autoScaleX was true
-        if (config.autoScaleX) {
-            onConfigUpdate({ ...config, autoScaleX: false });
+    if (dragMode === 'drawing' && activeDrawingId) {
+      const barIndex = getBarIndexAtX(x, bars, config, width, panOffsetX);
+      const price = yToPrice(y, height, viewRange);
+      if (barIndex !== null) {
+        const drawing = drawings.find(d => d.id === activeDrawingId);
+        if (drawing) {
+          const newPoints = [...drawing.points];
+          newPoints[1] = { barIndex, price };
+          onUpdateDrawing(activeDrawingId, { points: newPoints });
         }
-    } else if (dragMode === 'component' && dragBarIdRef.current && dragComponentRef.current) {
-      let value: number;
-      
-      if (dragComponentRef.current === 'volume') {
-        value = yToVolume(y, height, viewRange);
-      } else {
-        value = yToPrice(y, height, viewRange);
       }
+      return;
+    }
+
+    if (dragMode === 'moveDrawing' && selectedDrawingId) {
+      const layout = getLayout(width, bars.length, config, panOffsetX);
+      const startX = dragStartRef.current!.x;
+      const startY = dragStartRef.current!.y;
+
+      const deltaX = x - startX;
+      const deltaIndices = Math.round(deltaX / (layout.barWidth + layout.barGap));
       
-      onUpdateComponent(dragBarIdRef.current, dragComponentRef.current, value);
-    } else if (dragMode === 'bar' && dragStartRef.current) {
-      const startY = dragStartRef.current.y;
+      const startPrice = yToPrice(startY, height, viewRange);
+      const currentPrice = yToPrice(y, height, viewRange);
+      const deltaPrice = currentPrice - startPrice;
+
+      if (deltaIndices !== 0 || deltaPrice !== 0) {
+        const drawing = drawings.find(d => d.id === selectedDrawingId);
+        if (drawing) {
+           const newPoints = drawing.points.map(p => ({
+             barIndex: Math.max(0, Math.min(bars.length - 1, p.barIndex + deltaIndices)),
+             price: p.price + deltaPrice
+           }));
+           onUpdateDrawing(selectedDrawingId, { points: newPoints });
+           dragStartRef.current!.x = x;
+           dragStartRef.current!.y = y;
+        }
+      }
+      return;
+    }
+
+    if (dragMode === 'pan' && dragStartRef.current) {
+      const deltaX = e.clientX - dragStartRef.current.x;
+      setPanOffsetX(dragStartRef.current.panStart + deltaX);
+      // If panning, we might want to disable auto-fit if it was on?
+      // Let's assume user wants to pan manually, so update config only if autoScaleX was true
+      if (config.autoScaleX) {
+          onConfigUpdate({ ...config, autoScaleX: false });
+      }
+      return;
+    }
+    
+    if (dragMode === 'marquee' && dragStartRef.current) {
+      setMarquee(prev => prev ? { ...prev, endX: x, endY: y } : null);
+      return;
+    }
+    
+    if (dragMode === 'component' && dragBarIdRef.current && dragComponentRef.current) {
+      const price = yToPrice(y, height, viewRange);
+      onUpdateComponent(dragBarIdRef.current, dragComponentRef.current, price);
+      return;
+    }
+    
+    if (dragMode === 'bar' && dragStartRef.current) {
+      const deltaX = x - dragStartRef.current.x;
+      const layout = getLayout(width, bars.length, config, panOffsetX);
+      const deltaIndices = Math.round(deltaX / (layout.barWidth + layout.barGap));
       
-      const startValue = yToPrice(startY, height, viewRange);
-      const currentValue = yToPrice(y, height, viewRange);
-      const deltaValue = currentValue - startValue;
+      const startPrice = yToPrice(dragStartRef.current.y, height, viewRange);
+      const currentPrice = yToPrice(y, height, viewRange);
+      const deltaPrice = currentPrice - startPrice;
       
-      onMoveSelectedBars(deltaValue);
-      
+      if (deltaIndices !== 0 || deltaPrice !== 0) {
+        onMoveSelectedBars(deltaIndices, deltaPrice);
+      }
       // Update start Y to current for incremental movement
       dragStartRef.current.y = y;
-    } else if (dragMode === 'marquee' && dragStartRef.current) {
-      setMarquee({
-        startX: dragStartRef.current.x,
-        startY: dragStartRef.current.y,
-        endX: x,
-        endY: y,
-      });
+      dragStartRef.current.x = x; // Also update x for incremental movement
     }
-  }, [isDragging, dragMode, viewRange, panOffsetX, config, onUpdateComponent, onMoveSelectedBars, onConfigUpdate]);
+  }, [isDragging, dragMode, activeDrawingId, bars, config, panOffsetX, viewRange, drawings, onUpdateDrawing, onUpdateComponent, onMoveSelectedBars, onConfigUpdate, selectedDrawingId]);
   
   const handleMouseUp = useCallback(() => {
-    if (isDragging && dragMode === 'bar') {
-      onFinalizeMoveSelectedBars();
-    } else if (isDragging && dragMode === 'marquee' && marquee) {
-      // Select all bars within the marquee
+    if (dragMode === 'marquee' && marquee) {
       const canvas = canvasRef.current;
       if (canvas) {
         const dpr = window.devicePixelRatio || 1;
         const width = canvas.width / dpr;
-        const indices = getBarsInXRange(marquee.startX, marquee.endX, bars.length, config, width, panOffsetX);
         
-        if (indices.length > 0) {
-          onSelectBarsInRange(indices[0], indices[indices.length - 1]);
+        const startIdx = getBarIndexAtX(marquee.startX, bars, config, width, panOffsetX);
+        const endIdx = getBarIndexAtX(marquee.endX, bars, config, width, panOffsetX);
+        
+        if (startIdx !== null && endIdx !== null) {
+          const s = Math.min(startIdx, endIdx);
+          const e = Math.max(startIdx, endIdx);
+          onSelectBarsInRange(bars[s].id, bars[e].id);
         }
       }
-      
-      setMarquee(null);
     }
     
+    if (dragMode === 'bar') {
+      onFinalizeMoveSelectedBars();
+    }
+
     setIsDragging(false);
     setDragMode(null);
-    dragBarIdRef.current = null;
-    dragComponentRef.current = null;
-    dragStartRef.current = null;
-  }, [isDragging, dragMode, marquee, bars.length, config, panOffsetX, onFinalizeMoveSelectedBars, onSelectBarsInRange]);
+    setMarquee(null);
+    setActiveDrawingId(null);
+  }, [dragMode, marquee, bars, config, panOffsetX, onSelectBarsInRange, onFinalizeMoveSelectedBars]);
   
   // Context menu handler to prevent default
   const handleContextMenu = useCallback((e: React.MouseEvent) => {
@@ -368,9 +485,10 @@ export default function KLineCanvas({
   
   // Get cursor style
   const getCursor = () => {
+    if (activeTool) return 'crosshair';
     if (isDragging) {
       if (dragMode === 'component') return 'ns-resize';
-      if (dragMode === 'bar') return 'move';
+      if (dragMode === 'bar' || dragMode === 'moveDrawing') return 'move';
       if (dragMode === 'marquee') return 'crosshair';
       if (dragMode === 'pan') return 'grabbing';
     }

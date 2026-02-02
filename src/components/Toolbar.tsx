@@ -14,6 +14,12 @@ interface ToolbarProps {
   canRedo: boolean;
   redMeansIncrease: boolean;
   onToggleEditor: () => void;
+  onFitScreen: () => void;
+  activeTool: string | null;
+  onSelectTool: (tool: string | null) => void;
+  onDeleteDrawing: () => void;
+  onClearDrawings: () => void;
+  selectedDrawingId: string | null;
 }
 
 // Mini K-bar preview component
@@ -88,6 +94,12 @@ export default function Toolbar({
   canRedo,
   redMeansIncrease,
   onToggleEditor,
+  onFitScreen,
+  activeTool,
+  onSelectTool,
+  onDeleteDrawing,
+  onClearDrawings,
+  selectedDrawingId,
 }: ToolbarProps) {
   const bullishColor = redMeansIncrease ? '#ff4757' : '#00d26a';
   const bearishColor = redMeansIncrease ? '#00d26a' : '#ff4757';
@@ -123,6 +135,66 @@ export default function Toolbar({
         ↪ Redo
       </button>
       
+      <div className="toolbar-divider" />
+      
+      <button
+        className="toolbar-button"
+        onClick={onFitScreen}
+        title="Fit All Bars to Screen"
+      >
+        📺 Fit Screen
+      </button>
+ 
+      <div className="toolbar-divider" />
+ 
+      {/* Drawing Tools */}
+      <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+        <button
+          className={`toolbar-button ${activeTool === 'line' ? 'active' : ''}`}
+          onClick={() => onSelectTool(activeTool === 'line' ? null : 'line')}
+          title="Line Tool"
+          style={{ background: activeTool === 'line' ? 'rgba(64, 158, 255, 0.2)' : '' }}
+        >
+          📏 Line
+        </button>
+        <button
+          className={`toolbar-button ${activeTool === 'box' ? 'active' : ''}`}
+          onClick={() => onSelectTool(activeTool === 'box' ? null : 'box')}
+          title="Box Tool"
+          style={{ background: activeTool === 'box' ? 'rgba(64, 158, 255, 0.2)' : '' }}
+        >
+          📦 Box
+        </button>
+        <button
+          className={`toolbar-button ${activeTool === 'trend' ? 'active' : ''}`}
+          onClick={() => onSelectTool(activeTool === 'trend' ? null : 'trend')}
+          title="Trend Line Tool"
+          style={{ background: activeTool === 'trend' ? 'rgba(64, 158, 255, 0.2)' : '' }}
+        >
+          📈 Trend
+        </button>
+        
+        <div style={{ width: 1, height: 20, background: 'rgba(255,255,255,0.1)', margin: '0 4px' }} />
+        
+        <button
+          className="toolbar-button"
+          onClick={onDeleteDrawing}
+          disabled={!selectedDrawingId}
+          title="Delete selected drawing"
+          style={{ opacity: selectedDrawingId ? 1 : 0.4 }}
+        >
+          🧽 Eraser
+        </button>
+        
+        <button
+          className="toolbar-button"
+          onClick={onClearDrawings}
+          title="Delete all drawings"
+        >
+          🗑️ Clear All
+        </button>
+      </div>
+ 
       <div className="toolbar-divider" />
       
       <button

@@ -21,6 +21,8 @@ interface KeyboardHandlers {
   onPaste?: () => void;
   onBracketLeft?: () => void;
   onBracketRight?: () => void;
+  onLimitUp?: () => void;
+  onLimitDown?: () => void;
 }
 
 export function useKeyboard(handlers: KeyboardHandlers) {
@@ -50,6 +52,18 @@ export function useKeyboard(handlers: KeyboardHandlers) {
           return;
         }
       }
+    }
+
+    // Limit Up/Down
+    if (e.key === '=') {
+      e.preventDefault();
+      handlers.onLimitUp?.();
+      return;
+    }
+    if (e.key === '-') {
+      e.preventDefault();
+      handlers.onLimitDown?.();
+      return;
     }
     
     // Brackets [ ]
