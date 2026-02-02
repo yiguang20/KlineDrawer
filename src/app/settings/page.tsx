@@ -232,6 +232,38 @@ export default function SettingsPage() {
         </div>
       </section>
       
+      {/* Keyboard Shortcuts */}
+      <section style={{ marginBottom: 40 }}>
+        <h2 style={{ fontSize: 18, fontWeight: 600, marginBottom: 16 }}>Keyboard Shortcuts</h2>
+        <div style={{ background: 'rgba(255,255,255,0.05)', padding: 20, borderRadius: 12 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 32 }}>
+            <div>
+              <h3 style={{ fontSize: 14, fontWeight: 600, marginBottom: 12, color: '#409eff' }}>Drawing & Selection</h3>
+              <ul className="settings-list">
+                <li><span>Add Bar (Template)</span> <span className="shortcut-badge">1-9</span></li>
+                <li><span>Smart Copy Right</span> <span className="shortcut-badge">0</span></li>
+                <li><span>Select All</span> <span className="shortcut-badge">Ctrl+A</span></li>
+                <li><span>Copy / Paste</span> <span className="shortcut-badge">Ctrl+C / V</span></li>
+                <li><span>Undo / Redo</span> <span className="shortcut-badge">Ctrl+Z / Y</span></li>
+                <li><span>Marquee Select</span> <span className="shortcut-badge">Drag Empty</span></li>
+              </ul>
+            </div>
+            
+            <div>
+              <h3 style={{ fontSize: 14, fontWeight: 600, marginBottom: 12, color: '#409eff' }}>Volume & Controls</h3>
+              <ul className="settings-list">
+                <li><span>Set Volume 10-80%</span> <span className="shortcut-badge">Shift + 1-8</span></li>
+                <li><span>Set Huge Volume</span> <span className="shortcut-badge">Shift + 9</span></li>
+                <li><span>Smart Copy Volume</span> <span className="shortcut-badge">Shift + 0</span></li>
+                <li><span>Adjust Volume</span> <span className="shortcut-badge">[ ]</span></li>
+                <li><span>Pan Canvas</span> <span className="shortcut-badge">Right-Click Drag</span></li>
+                <li><span>Zoom In/Out</span> <span className="shortcut-badge">Scroll Wheel</span></li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+      
       {/* Save Button */}
       <button
         className="toolbar-button primary"

@@ -85,7 +85,7 @@ export function calculateViewRange(bars: KBar[]): ViewRange {
 const PADDING_TOP = 20;
 const VOLUME_HEIGHT_RATIO = 0.2; // Volume takes bottom 20%
 const PRICE_VOLUME_GAP = 20;
-const BOTTOM_PADDING = 35; // Increased to avoid status bar overlap
+const BOTTOM_PADDING = 10; // Original padding
 
 // Convert price to canvas Y coordinate
 export function priceToY(price: number, height: number, viewRange: ViewRange): number {

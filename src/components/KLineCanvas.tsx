@@ -390,31 +390,6 @@ export default function KLineCanvas({
         style={{ cursor: getCursor() }}
       />
       
-      {/* Status bar */}
-      <div className="status-bar">
-        <div className="status-item">
-          <span className="status-dot bullish"></span>
-          <span>Up: {config.redMeansIncrease ? 'Red' : 'Green'}</span>
-        </div>
-        <div className="status-item">
-          <span className="status-dot bearish"></span>
-          <span>Down: {config.redMeansIncrease ? 'Green' : 'Red'}</span>
-        </div>
-        <div className="status-item">
-          Bars: {bars.length}
-        </div>
-        {selectedBarIds.size > 0 && (
-          <div className="status-item">
-            Selected: {selectedBarIds.size}
-          </div>
-        )}
-        <div className="status-item">
-          Price: {viewRange.minPrice.toFixed(0)} - {viewRange.maxPrice.toFixed(0)}
-        </div>
-        <div className="status-item" style={{ marginLeft: 'auto' }}>
-          Right-Drag Pan | Scroll Zoom | Shift+1-9 Vol
-        </div>
-      </div>
     </div>
   );
 }

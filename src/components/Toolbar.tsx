@@ -13,6 +13,7 @@ interface ToolbarProps {
   canUndo: boolean;
   canRedo: boolean;
   redMeansIncrease: boolean;
+  onToggleEditor: () => void;
 }
 
 // Mini K-bar preview component
@@ -86,6 +87,7 @@ export default function Toolbar({
   canUndo,
   canRedo,
   redMeansIncrease,
+  onToggleEditor,
 }: ToolbarProps) {
   const bullishColor = redMeansIncrease ? '#ff4757' : '#00d26a';
   const bearishColor = redMeansIncrease ? '#00d26a' : '#ff4757';
@@ -205,6 +207,14 @@ export default function Toolbar({
       
       <div style={{ flex: 1 }} />
       
+      <button 
+        className="toolbar-button"
+        onClick={onToggleEditor}
+        title="Toggle Editor Panel"
+      >
+        📝 Editor
+      </button>
+
       <Link href="/settings" className="toolbar-button">
         ⚙️ Settings
       </Link>
