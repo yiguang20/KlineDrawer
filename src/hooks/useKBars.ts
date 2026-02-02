@@ -311,9 +311,20 @@ export function useKBars() {
     
     pushUndo();
     
+    // Calculate new bar shape relative to New Open (which is Source Close)
+    // We preserve the exact shape (body, wicks) but shift it to start at previous close.
+    const newOpen = sourceBar.close;
+    const diffClose = sourceBar.close - sourceBar.open;
+    const diffHigh = sourceBar.high - sourceBar.open;
+    const diffLow = sourceBar.low - sourceBar.open;
+    
     const newBarData: KBar = {
       ...sourceBar,
       id: generateId(),
+      open: newOpen,
+      close: newOpen + diffClose,
+      high: newOpen + diffHigh,
+      low: newOpen + diffLow,
     };
     
     const newBars = [...bars];

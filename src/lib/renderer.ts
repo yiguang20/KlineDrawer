@@ -85,10 +85,11 @@ export function calculateViewRange(bars: KBar[]): ViewRange {
 const PADDING_TOP = 20;
 const VOLUME_HEIGHT_RATIO = 0.2; // Volume takes bottom 20%
 const PRICE_VOLUME_GAP = 20;
+const BOTTOM_PADDING = 35; // Increased to avoid status bar overlap
 
 // Convert price to canvas Y coordinate
 export function priceToY(price: number, height: number, viewRange: ViewRange): number {
-  const chartHeight = height * (1 - VOLUME_HEIGHT_RATIO) - PADDING_TOP - PRICE_VOLUME_GAP;
+  const chartHeight = height * (1 - VOLUME_HEIGHT_RATIO) - PADDING_TOP - PRICE_VOLUME_GAP - BOTTOM_PADDING/2;
   const priceRange = viewRange.maxPrice - viewRange.minPrice;
   
   // Invert Y (canvas 0 is top)
@@ -98,8 +99,8 @@ export function priceToY(price: number, height: number, viewRange: ViewRange): n
 
 // Convert volume to canvas Y coordinate
 export function volumeToY(volume: number, height: number, viewRange: ViewRange): number {
-  const volumeAreaHeight = height * VOLUME_HEIGHT_RATIO;
-  const volumeBottom = height - 10; // 10px padding bottom
+  const volumeAreaHeight = height * VOLUME_HEIGHT_RATIO - BOTTOM_PADDING;
+  const volumeBottom = height - BOTTOM_PADDING;
   
   const normalized = volume / viewRange.maxVolume;
   return volumeBottom - (normalized * volumeAreaHeight);
@@ -119,17 +120,16 @@ export function getLayout(width: number, barCount: number, config: Config, panOf
     const availableWidth = width - 120; // 60px padding each side
     const totalContentWidth = barCount * (config.barWidth + config.barGap);
     
+    // Only shrink if needed? standardTotalWidth > width?
+    // User wants "Auto Zoom" aka "Infinite Canvas auto-scaling".
+    // If autoScaleX is true, we ALWAYS fit? Or only if overflowing?
+    // "Prevent fixed limits, allowing for zooming out".
+    // Best behavior: If overflowing, shrink. If underflowing, use config width.
     if (totalContentWidth > availableWidth) {
       const ratio = availableWidth / totalContentWidth;
       
       validBarWidth = Math.max(config.barWidth * ratio, minBarWidth);
       validBarGap = Math.max(config.barGap * ratio, 0.5);
-      
-      // If we scaled down, we ignore panOffsetX to keep centered/fixed?
-      // Usually auto-fit implies fixed view.
-      // But let's respect panOffsetX if user really wants to pan the auto-fitted view?
-      // No, auto-fit means "fit to screen". Panning shouldn't be necessary or should be disabled.
-      // For simplicity, we apply panOffsetX but it might be 0 usually if autoScale is on.
     }
   }
   

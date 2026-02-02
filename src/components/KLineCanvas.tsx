@@ -156,34 +156,49 @@ export default function KLineCanvas({
   const handleWheel = useCallback((e: React.WheelEvent<HTMLCanvasElement>) => {
     e.preventDefault();
     
+    // Calculate current effective bar width first
+    let currentBarWidth = config.barWidth;
+    
+    if (config.autoScaleX) {
+      const canvas = canvasRef.current;
+      if (canvas) {
+        const dpr = window.devicePixelRatio || 1;
+        const width = canvas.width / dpr;
+        const layout = getLayout(width, bars.length, config, panOffsetX);
+        currentBarWidth = layout.barWidth;
+      }
+    }
+    
     // Zoom logic
     // DeltaY negative = zoom in (scroll up)
     // DeltaY positive = zoom out (scroll down)
     
-    // Changing bar width
-    // Disable autoScaleX if manual zoom happens
-    let newBarWidth = config.barWidth;
+    let newBarWidth = currentBarWidth;
     let newAuto = config.autoScaleX;
     
+    // Zoom sensitivity
+    const zoomFactor = 1.1;
+    
     if (e.deltaY < 0) {
-      newBarWidth = Math.min(200, config.barWidth * 1.1); // Max width 200
+      // Zoom IN (increase width)
+      newBarWidth = Math.min(200, currentBarWidth * zoomFactor); 
       newAuto = false;
     } else {
-      newBarWidth = Math.max(2, config.barWidth * 0.9); // Min width 2
+      // Zoom OUT (decrease width)
+      newBarWidth = Math.max(2, currentBarWidth / zoomFactor);
       newAuto = false;
     }
-    
-    // Also adjust pan to keep center? (Optional polish, skipping for now)
     
     if (newBarWidth !== config.barWidth || newAuto !== config.autoScaleX) {
       onConfigUpdate({ 
         ...config, 
         barWidth: newBarWidth,
         autoScaleX: newAuto,
-        barGap: config.barGap * (newBarWidth / config.barWidth) // Scale gap proportionally
+        // Scale gap proportionally, but keep it sane
+        barGap: Math.max(1, config.barGap * (newBarWidth / (currentBarWidth || 1)))
       });
     }
-  }, [config, onConfigUpdate]);
+  }, [config, bars.length, panOffsetX, onConfigUpdate]);
   
   // Mouse handlers
   const handleMouseDown = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -208,48 +223,57 @@ export default function KLineCanvas({
     
     const barIndex = getBarIndexAtX(x, bars, config, width, panOffsetX);
     
+    // Detect hit
+    let hitComponent: SelectedComponent | null = null;
+    let hitBarId: string | null = null;
+    let hitBody = false;
+    
     if (barIndex !== null) {
       const bar = bars[barIndex];
       const component = getComponentAtY(y, bar, height, viewRange);
-      const isCtrlPressed = e.ctrlKey || e.metaKey;
       
       if (component) {
-        // Dragging a component handle
-        if (!selectedBarIds.has(bar.id)) {
-          onSelectBar(bar.id, isCtrlPressed);
-        }
-        onSelectComponent(component);
-        setIsDragging(true);
-        setDragMode('component');
-        dragBarIdRef.current = bar.id;
-        dragComponentRef.current = component;
+        hitComponent = component;
+        hitBarId = bar.id;
       } else if (isInsideBar(x, y, bar, barIndex, height, config, viewRange, width, panOffsetX)) {
-        // Clicked inside bar body - start dragging bar(s)
-        if (!selectedBarIds.has(bar.id)) {
-          onSelectBar(bar.id, isCtrlPressed);
-        }
-        
-        // Save initial state for undo
-        onPushUndo();
-        
-        // Store start position and initial bar values
-        const barValues = new Map<string, KBar>();
-        bars.forEach(b => barValues.set(b.id, { ...b }));
-        dragStartRef.current = { x, y, barValues, panStart: 0 };
-        
-        setIsDragging(true);
-        setDragMode('bar');
-      } else {
-        // Clicked near bar but not on body or handle
-        onSelectBar(bar.id, isCtrlPressed);
+        hitBody = true;
+        hitBarId = bar.id;
       }
+    }
+    
+    if (hitComponent && hitBarId) {
+       // Dragging a component handle
+       const isCtrlPressed = e.ctrlKey || e.metaKey;
+       if (!selectedBarIds.has(hitBarId)) {
+         onSelectBar(hitBarId, isCtrlPressed);
+       }
+       onSelectComponent(hitComponent);
+       setIsDragging(true);
+       setDragMode('component');
+       dragBarIdRef.current = hitBarId;
+       dragComponentRef.current = hitComponent;
+    } else if (hitBody && hitBarId) {
+      // Clicked inside bar body - start dragging bar(s)
+      const isCtrlPressed = e.ctrlKey || e.metaKey;
+      if (!selectedBarIds.has(hitBarId)) {
+        onSelectBar(hitBarId, isCtrlPressed);
+      }
+      
+      onPushUndo();
+      
+      // Store start position and initial bar values
+      const barValues = new Map<string, KBar>();
+      bars.forEach(b => barValues.set(b.id, { ...b }));
+      dragStartRef.current = { x, y, barValues, panStart: 0 };
+      
+      setIsDragging(true);
+      setDragMode('bar');
     } else {
-      // Clicked on empty space - start marquee selection
+      // Clicked on empty space (or bar column gap/outside body) - start Marquee
       if (!e.ctrlKey && !e.metaKey) {
         onSelectBar(null);
       }
       
-      // Start marquee
       setMarquee({ startX: x, startY: y, endX: x, endY: y });
       setIsDragging(true);
       setDragMode('marquee');

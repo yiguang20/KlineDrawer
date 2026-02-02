@@ -106,8 +106,8 @@ export default function Home() {
         setComponentValue('volume', val);
       }
     },
-    onBracketLeft: () => adjustSelectedVolume(-5),
-    onBracketRight: () => adjustSelectedVolume(5),
+    onBracketLeft: () => adjustSelectedVolume(-10),
+    onBracketRight: () => adjustSelectedVolume(10),
     onArrowUp: () => adjustComponent(2),
     onArrowDown: () => adjustComponent(-2),
     onArrowLeft: () => cycleComponent('prev'),
